@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GameZahin</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <main class="panel">
+      <header class="panel-header">
+        <div class="title-block">
+          <h1 class="title">My Games</h1>
+          <p id="subtitle" class="subtitle">Loading library</p>
+          <p id="scan-progress" class="scan-progress hidden" aria-live="polite">
+            <span class="scan-dot" aria-hidden="true"></span>
+            <span id="scan-progress-text" class="scan-progress-text"></span>
+          </p>
+        </div>
+
+        <button
+          id="rescan-btn"
+          class="icon-btn"
+          type="button"
+          title="Rescan drives"
+          aria-label="Rescan drives"
+        >
+          <svg
+            class="icon refresh-icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+        </button>
+      </header>
+
+      <section class="toolbar" aria-label="Filter games">
+        <div class="search-wrap">
+          <svg
+            class="icon search-icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7.5" />
+            <line x1="20.5" y1="20.5" x2="16.35" y2="16.35" />
+          </svg>
+          <input
+            id="search-input"
+            class="search-input"
+            type="search"
+            placeholder="Search"
+            aria-label="Search games"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <kbd class="search-keycap" aria-hidden="true">/</kbd>
+        </div>
+
+        <div id="filter-chips" class="filter-chips" role="tablist" aria-label="Game source"></div>
+      </section>
+
+      <section class="grid-container" aria-label="Game library">
+        <div id="games-grid" class="games-grid"></div>
+        <div id="empty-state" class="empty-state hidden">
+          <p id="empty-title" class="empty-title">No games found</p>
+          <p id="empty-desc" class="empty-desc">
+            Rescan your drives or adjust the filter
+          </p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <h2 id="modal-title" class="modal-title"></h2>
+          <span id="modal-source" class="source-tag"></span>
+        </div>
+        <button id="modal-close" class="modal-close" type="button" aria-label="Close details">
+          <svg
+            class="icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <button id="modal-play" class="btn-primary hidden" type="button">
+          <svg
+            class="icon play-icon"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <polygon points="7 4.5 20 12 7 19.5" />
+          </svg>
+          <span id="modal-play-label">Play</span>
+        </button>
+
+        <div class="detail-row">
+          <span class="detail-label">Install folder</span>
+          <code id="modal-root" class="detail-value"></code>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">Executable</span>
+          <code id="modal-exe" class="detail-value"></code>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="alert" aria-live="assertive" aria-atomic="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
