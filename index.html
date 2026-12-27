@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Buzzer</title>
+<meta name="description" content="First press wins. Everyone else is locked out.">
+<meta property="og:title" content="Buzzer"><meta property="og:description" content="Tap to join. First press wins.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%231226d9'/><circle cx='16' cy='16' r='10' fill='white'/></svg>">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100,500;100,700;115,800&display=swap');
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;background:#1226d9;color:#fff;font:500 17px/1.45 Archivo,system-ui,sans-serif;transition:background .15s;-webkit-tap-highlight-color:transparent}
+body.won{background:#00704a}body.lost{background:#17181c}
+main{min-height:100dvh;max-width:520px;margin:auto;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px}
+h1,h2{margin:0;font-weight:800;font-stretch:115%;line-height:1.05;overflow-wrap:anywhere}
+h1{font-size:46px}h2{font-size:38px}p{margin:0}
+button,input{font:inherit;min-height:54px;border-radius:12px;border:0;width:100%;padding:0 18px}
+button{font-weight:700;cursor:pointer;background:#fff;color:#0d1a99;touch-action:manipulation}
+button.b{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px #ffffff80}
+button:disabled{opacity:.4;cursor:default}
+input{background:#fff;color:#111}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+form{display:grid;gap:12px}label{display:grid;gap:6px}
+.row{display:flex;gap:12px}.push{margin-top:auto}
+.top{display:flex;justify-content:space-between;gap:12px}
+#net{background:#fff;color:#111;padding:8px 14px;border-radius:10px}
+#buzz{width:min(82vw,54dvh,400px);height:auto;aspect-ratio:1;border-radius:50%;margin:auto;padding:12px;font-size:clamp(36px,13vw,62px);font-weight:800;font-stretch:115%;color:#1226d9;box-shadow:0 14px 0 #0a1690;user-select:none;-webkit-user-select:none;touch-action:none;opacity:1}
+#buzz:active:not(:disabled){transform:translateY(12px);box-shadow:0 2px 0 #0a1690}
+#buzz:disabled{background:#ffffff26;color:#fff;box-shadow:none}
+.won #buzz:disabled{background:#fff;color:#00704a}
+#msg{text-align:center;min-height:2.2em}
+#qr{background:#fff;padding:14px;border-radius:12px;width:min(56vw,220px);margin:auto}#qr svg{display:block;width:100%;height:auto}
+#code2{font-size:46px;letter-spacing:.12em;text-align:center;font-weight:800}
+#who{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
+#who li{padding:6px 14px;border-radius:99px;background:#ffffff26}#who .out{text-decoration:line-through;opacity:.6}#who .off{opacity:.45}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main>
+<p id="net" role="status" hidden></p>
+
+<section id="home" hidden style="display:flex;flex-direction:column;gap:16px;flex:1">
+<h1>Buzzer</h1><p>First press wins. Everyone else is locked out.</p>
+<form id="join" class="push">
+<label>Your name<input id="name" maxlength="16" autocomplete="off" required></label>
+<label id="codeL">Game code<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" required></label>
+<button>Join</button></form>
+<button id="start" class="b" type="button">Host a new game</button>
+</section>
+
+<section id="host" hidden style="display:flex;flex-direction:column;gap:16px;flex:1">
+<div id="invite" style="display:grid;gap:12px"><div id="qr"></div><p id="code2"></p>
+<div class="row"><button id="share" type="button">Share link</button><button id="copy" class="b" type="button">Copy link</button></div></div>
+<h2 id="hmsg" aria-live="assertive"></h2>
+<ul id="who"></ul>
+<div class="push" style="display:grid;gap:12px"><button id="next" type="button">Next question</button>
+<button id="wrong" class="b" type="button">Wrong, let the others buzz</button>
+<div class="row"><button id="tog" class="b" type="button">Show invite</button><button id="end" class="b" type="button">End game</button></div>
+<p>Keep this screen open. It decides who was first.</p></div>
+</section>
+
+<section id="play" hidden style="display:flex;flex-direction:column;gap:16px;flex:1">
+<div class="top"><strong id="me"></strong><span id="pc"></span></div>
+<button id="buzz" type="button" disabled>BUZZ</button>
+<h2 id="msg" aria-live="assertive"></h2>
+<button id="leave" class="b" type="button">Leave</button>
+</section>
+</main>
+<script src="mqtt.min.js"></script><script src="qrcode.js"></script>
+<script>{
+const $=i=>document.getElementById(i), T='zahin-buzzer-v1-k83qd/';
+const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const store={get(k){try{return JSON.parse(localStorage.getItem('bz:'+k))}catch{return null}},set(k,v){try{localStorage.setItem('bz:'+k,JSON.stringify(v))}catch{}},del(k){try{localStorage.removeItem('bz:'+k)}catch{}}};
+const rnd=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[b%24]).join('');
+const id=store.get('id')||rnd(12); store.set('id',id);
+let role='',room='',name='',clients=[],timer=0,ctx;
+// host state is the only truth; players just draw it
+let S=null, peers=new Map(), P=null, heard=0, sentRound=-1, sentAt=0;
+
+const online=()=>clients.some(c=>c.connected);
+function send(dir,m){const s=JSON.stringify(m);for(const c of clients)if(c.connected)c.publish(T+room+'/'+dir,s,{qos:0})}
+function connect(){
+  clients=BROKERS.map(u=>{const c=mqtt.connect(u,{clientId:'bz'+rnd(16),reconnectPeriod:1500,connectTimeout:8000,keepalive:20});
+    c.on('connect',()=>c.subscribe(T+room+(role=='host'?'/up':'/down'),()=>{role=='host'?cast():hi();draw()}));
+    c.on('close',draw);c.on('error',()=>{});
+    c.on('message',(t,b)=>{let m;try{m=JSON.parse(b)}catch{return} if(m&&typeof m=='object')role=='host'?onUp(m):onDown(m)});
+    return c});
+  timer=setInterval(()=>{role=='host'?cast():hi();draw()},2000);
+}
+function beep(f=880){try{ctx??=new AudioContext();ctx.resume();const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=f;g.gain.setValueAtTime(.2,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.5);o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.5)}catch{}}
+async function awake(){try{await navigator.wakeLock?.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&role){awake();for(const c of clients)if(!c.connected)c.reconnect();role=='host'?cast():hi()}});
+
+// host
+const cast=()=>send('down',{t:'state',...S});
+function change(){S.rev++;store.set('host',{room,S});cast();draw()}
+function onUp(m){
+  if(typeof m.id!='string'||typeof m.name!='string')return;
+  const n=m.name.slice(0,16),isNew=!peers.has(m.id);
+  peers.set(m.id,{name:n,at:Date.now()});
+  if(m.t=='press'&&m.round===S.round&&!S.win&&!S.out.includes(m.id)){S.win={id:m.id,name:n};change();beep();return}
+  if(isNew||m.t=='press')cast();
+  draw();
+}
+// player
+const hi=()=>send('up',{t:'hi',id,name});
+function onDown(m){
+  if(m.t!='state'||typeof m.rev!='number'||!Array.isArray(m.out))return;
+  heard=Date.now(); if(P&&m.rev<P.rev)return;
+  const first=!P?.win&&m.win; P=m;
+  if(first&&m.win.id===id){navigator.vibrate?.(200);beep()}
+  draw();
+}
+function press(e){
+  e.preventDefault(); if($('buzz').disabled)return;
+  sentRound=P.round;sentAt=Date.now();send('up',{t:'press',id,name,round:P.round});
+  setTimeout(draw,1600);draw();
+}
+$('buzz').addEventListener('pointerdown',press);
+$('buzz').addEventListener('keydown',e=>{if(!e.repeat&&(e.key==' '||e.key=='Enter'))press(e)});
+$('buzz').addEventListener('contextmenu',e=>e.preventDefault());
+
+const text=(i,s)=>{if($(i).textContent!==s)$(i).textContent=s};
+function draw(){
+  for(const s of['home','host','play'])$(s).hidden=s!=(role||'home');
+  $('net').hidden=!role||online(); text('net','Connecting…');
+  let cls='';
+  if(role=='host'){
+    const now=Date.now();
+    text('hmsg',S.win?S.win.name+' buzzed first':peers.size?'Buzzers are open':'Waiting for players');
+    $('wrong').disabled=!S.win; $('next').disabled=!S.win&&!S.out.length;
+    if(S.win)cls='won';
+    $('who').replaceChildren(...[...peers].map(([k,p])=>{const l=document.createElement('li');l.textContent=p.name;l.className=S.out.includes(k)?'out':now-p.at>8000?'off':'';return l}));
+    text('tog',$('invite').hidden?'Show invite':'Hide invite');
+  }
+  if(role=='play'){
+    const here=online()&&Date.now()-heard<8000&&P, wait=here&&sentRound===P.round&&Date.now()-sentAt<1500&&!P.win;
+    let open=false,m='',b='BUZZ';
+    if(!here)m=online()?'Waiting for the host':'';
+    else if(P.win?.id===id){m='You were first';b='YOU';cls='won'}
+    else if(P.win){m=String(P.win.name).slice(0,16)+' buzzed first';b='LOCKED';cls='lost'}
+    else if(P.out.includes(id)){m='You are out for this question';b='OUT';cls='lost'}
+    else if(wait)b='…';
+    else open=true;
+    $('buzz').disabled=!open;text('buzz',b);text('msg',m);
+  }
+  document.body.className=cls;
+}
+const link=()=>location.origin+location.pathname+'#'+room;
+function goHost(saved){
+  role='host';room=saved?.room||rnd(4);S=saved?.S||{rev:Date.now(),round:1,win:null,out:[]};
+  store.set('host',{room,S});store.del('play');
+  const q=qrcode(0,'M');q.addData(link());q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true});
+  text('code2',room);connect();awake();draw();
+}
+function goPlay(r,n){role='play';room=r;name=n;store.set('name',n);store.set('play',r);history.replaceState(null,'','#'+r);text('me',n);text('pc',r);connect();awake();draw()}
+function quit(){store.del('host');store.del('play');clearInterval(timer);for(const c of clients)c.end(true);history.replaceState(null,'',location.pathname);location.reload()}
+
+$('start').onclick=()=>{beep(1);goHost()};
+$('join').onsubmit=e=>{e.preventDefault();const r=$('code').value.trim().toUpperCase(),n=$('name').value.trim();if(!/^[A-Z]{4}$/.test(r)){$('code').setCustomValidity('Enter the 4 letter code');$('code').reportValidity();return}if(n){beep(1);goPlay(r,n)}};
+$('code').oninput=()=>$('code').setCustomValidity('');
+$('next').onclick=()=>{S.win=null;S.out=[];S.round++;$('invite').hidden=true;change()};
+$('wrong').onclick=()=>{if(!S.win)return;S.out.push(S.win.id);S.win=null;S.round++;change()};
+$('tog').onclick=()=>{$('invite').hidden=!$('invite').hidden;draw()};
+let sure=0;$('end').onclick=()=>{if(Date.now()-sure<3000)return quit();sure=Date.now();text('end','Tap again');setTimeout(()=>text('end','End game'),3000)};
+$('leave').onclick=quit;
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(link());text('copy','Copied')}catch{text('copy',room)}setTimeout(()=>text('copy','Copy link'),1500)};
+$('share').onclick=async()=>{if(navigator.share)try{await navigator.share({title:'Buzzer',text:'Join the buzzer, code '+room,url:link()})}catch{}else $('copy').click()};
+
+const h=/^#([A-Za-z]{4})$/.exec(location.hash)?.[1]?.toUpperCase()||'', sh=store.get('host');
+$('name').value=store.get('name')||'';
+if(sh&&(!h||h===sh.room))goHost(sh);
+else if(h&&store.get('play')===h&&store.get('name'))goPlay(h,store.get('name'));
+else{if(h){$('code').value=h;$('codeL').hidden=true;$('start').hidden=true}draw()}
+addEventListener('hashchange',()=>{if(!role)location.reload()});
+}</script></body></html>
