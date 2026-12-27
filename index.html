@@ -53,6 +53,7 @@ form{display:grid;gap:12px}label{display:grid;gap:6px}
 <ul id="who"></ul>
 <div class="push" style="display:grid;gap:12px"><button id="next" type="button">Next question</button>
 <button id="wrong" class="b" type="button">Wrong, let the others buzz</button>
+<button class="b snd" type="button"></button>
 <div class="row"><button id="tog" class="b" type="button">Show invite</button><button id="end" class="b" type="button">End game</button></div>
 <p>Keep this screen open. It decides who was first. <span id="rel"></span></p></div>
 </section>
@@ -61,7 +62,7 @@ form{display:grid;gap:12px}label{display:grid;gap:6px}
 <div class="top"><strong id="me"></strong><span id="pc"></span></div>
 <button id="buzz" type="button" disabled>BUZZ</button>
 <h2 id="msg" aria-live="assertive"></h2>
-<button id="leave" class="b" type="button">Leave</button>
+<div class="row"><button class="b snd" type="button"></button><button id="leave" class="b" type="button">Leave</button></div>
 </section>
 </main>
 <script src="mqtt.min.js"></script><script src="qrcode.js"></script>
@@ -85,7 +86,27 @@ function connect(){
     return c});
   timer=setInterval(()=>{role=='host'?cast():hi();draw()},2000);
 }
-function beep(f=880){try{ctx??=new AudioContext();ctx.resume();const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=f;g.gain.setValueAtTime(.2,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.5);o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.5)}catch{}}
+// sounds: [wave, from Hz, to Hz, start s, length s, volume]
+const SND={
+  tap:[['sine',320,180,0,.06,.4]],
+  join:[['sine',520,520,0,.09,.25],['sine',780,780,.09,.14,.25]],
+  buzz:[['sawtooth',196,190,0,.55,.32],['square',98,95,0,.55,.28]],
+  win:[['triangle',523,523,0,.12,.45],['triangle',659,659,.11,.12,.45],['triangle',784,784,.22,.4,.45]],
+  lock:[['triangle',170,85,0,.28,.5]],
+  wrong:[['square',220,208,0,.2,.18],['square',156,140,.22,.42,.18]],
+  open:[['sine',660,660,0,.1,.3],['sine',990,990,.1,.28,.3]]};
+let muted=!!store.get('mute'),played=[];
+function wake(){try{if(navigator.audioSession)navigator.audioSession.type='playback';ctx??=new(window.AudioContext||webkitAudioContext)();if(ctx.state!='running')ctx.resume()}catch{}}
+addEventListener('pointerdown',wake,true);addEventListener('click',wake,true);addEventListener('keydown',wake,true);
+function play(n){
+  if(muted||!ctx)return; played.push(n);if(played.length>50)played.shift();
+  if(ctx.state!='running'){ctx.resume();return}
+  for(const[w,a,b,at,len,v]of SND[n]){const t=ctx.currentTime+at,o=ctx.createOscillator(),g=ctx.createGain();
+    o.type=w;o.frequency.setValueAtTime(a,t);o.frequency.linearRampToValueAtTime(b,t+len);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.008);g.gain.setValueAtTime(v,t+len*.6);g.gain.linearRampToValueAtTime(0,t+len);
+    o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+len+.02)}
+}
+window.buzzerSounds=()=>[...played];
 async function awake(){try{await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&role){awake();for(const c of clients)if(!c.connected)c.reconnect();role=='host'?cast():hi()}});
 
@@ -96,7 +117,8 @@ function onUp(m){
   if(typeof m.id!='string'||typeof m.name!='string')return;
   const n=m.name.slice(0,16),isNew=!peers.has(m.id);
   peers.set(m.id,{name:n,at:Date.now()});
-  if(m.t=='press'&&m.round===S.round&&!S.win&&!S.out.includes(m.id)){S.win={id:m.id,name:n};change();beep();return}
+  if(m.t=='press'&&m.round===S.round&&!S.win&&!S.out.includes(m.id)){S.win={id:m.id,name:n};change();play('buzz');return}
+  if(isNew)play('join');
   if(isNew||m.t=='press')cast();
   draw();
 }
@@ -105,13 +127,14 @@ const hi=()=>send('up',{t:'hi',id,name});
 function onDown(m){
   if(m.t!='state'||typeof m.rev!='number'||!Array.isArray(m.out))return;
   heard=Date.now(); if(P&&m.rev<P.rev)return;
-  const first=!P?.win&&m.win; P=m;
-  if(first&&m.win.id===id){navigator.vibrate?.(200);beep()}
+  const old=P; P=m;
+  if(m.win&&!old?.win){if(m.win.id===id){navigator.vibrate?.(200);play('win')}else if(old)play('lock')}
+  else if(old&&m.round!==old.round)play(m.out.length>old.out.length?(m.out.at(-1)===id?'wrong':'open'):'open');
   draw();
 }
 function press(e){
   e.preventDefault(); if($('buzz').disabled)return;
-  sentRound=P.round;sentAt=Date.now();send('up',{t:'press',id,name,round:P.round});
+  wake();play('tap');sentRound=P.round;sentAt=Date.now();send('up',{t:'press',id,name,round:P.round});
   setTimeout(draw,1600);draw();
 }
 $('buzz').addEventListener('pointerdown',press);
@@ -155,14 +178,16 @@ function goHost(saved){
 function goPlay(r,n){role='play';room=r;name=n;store.set('name',n);store.set('play',r);history.replaceState(null,'','#'+r);text('me',n);text('pc',r);connect();awake();draw()}
 function quit(){store.del('host');store.del('play');clearInterval(timer);for(const c of clients)c.end(true);history.replaceState(null,'',location.pathname);location.reload()}
 
-$('start').onclick=()=>{beep(1);goHost()};
-$('join').onsubmit=e=>{e.preventDefault();const r=$('code').value.trim().toUpperCase(),n=$('name').value.trim();if(!/^[A-Z]{4}$/.test(r)){$('code').setCustomValidity('Enter the 4 letter code');$('code').reportValidity();return}if(n){beep(1);goPlay(r,n)}};
+$('start').onclick=()=>{wake();goHost()};
+$('join').onsubmit=e=>{e.preventDefault();const r=$('code').value.trim().toUpperCase(),n=$('name').value.trim();if(!/^[A-Z]{4}$/.test(r)){$('code').setCustomValidity('Enter the 4 letter code');$('code').reportValidity();return}if(n){wake();goPlay(r,n)}};
 $('code').oninput=()=>$('code').setCustomValidity('');
-$('next').onclick=()=>{S.win=null;S.out=[];S.round++;$('invite').hidden=true;change()};
-$('wrong').onclick=()=>{if(!S.win)return;S.out.push(S.win.id);S.win=null;S.round++;change()};
+$('next').onclick=()=>{S.win=null;S.out=[];S.round++;$('invite').hidden=true;change();play('open')};
+$('wrong').onclick=()=>{if(!S.win)return;S.out.push(S.win.id);S.win=null;S.round++;change();play('wrong')};
 $('tog').onclick=()=>{$('invite').hidden=!$('invite').hidden;draw()};
 let sure=0;$('end').onclick=()=>{if(Date.now()-sure<3000)return quit();sure=Date.now();text('end','Tap again');setTimeout(()=>text('end','End game'),3000)};
 $('leave').onclick=quit;
+const snd=document.querySelectorAll('.snd'),label=()=>snd.forEach(b=>{b.textContent=muted?'Sound off':'Sound on'});label();
+snd.forEach(b=>b.onclick=()=>{muted=!muted;store.set('mute',muted);label();play('open')});
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(link());text('copy','Copied')}catch{text('copy',room)}setTimeout(()=>text('copy','Copy link'),1500)};
 $('share').onclick=async()=>{if(navigator.share)try{await navigator.share({title:'Buzzer',text:'Join the buzzer, code '+room,url:link()})}catch{}else $('copy').click()};
 
