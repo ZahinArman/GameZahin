@@ -90,8 +90,7 @@ function connect(){
 const SND={
   tap:[['sine',320,180,0,.06,.4]],
   join:[['sine',520,520,0,.09,.25],['sine',780,780,.09,.14,.25]],
-  buzz:[['sawtooth',196,190,0,.55,.32],['square',98,95,0,.55,.28]],
-  win:[['triangle',523,523,0,.12,.45],['triangle',659,659,.11,.12,.45],['triangle',784,784,.22,.4,.45]],
+  buzz:[['sawtooth',196,190,0,.7,.45],['square',392,380,0,.7,.3]],
   lock:[['triangle',170,85,0,.28,.5]],
   wrong:[['square',220,208,0,.2,.18],['square',156,140,.22,.42,.18]],
   open:[['sine',660,660,0,.1,.3],['sine',990,990,.1,.28,.3]]};
@@ -117,7 +116,7 @@ function onUp(m){
   if(typeof m.id!='string'||typeof m.name!='string')return;
   const n=m.name.slice(0,16),isNew=!peers.has(m.id);
   peers.set(m.id,{name:n,at:Date.now()});
-  if(m.t=='press'&&m.round===S.round&&!S.win&&!S.out.includes(m.id)){S.win={id:m.id,name:n};change();play('buzz');return}
+  if(m.t=='press'&&m.round===S.round&&!S.win&&!S.out.includes(m.id)){S.win={id:m.id,name:n};change();return}
   if(isNew)play('join');
   if(isNew||m.t=='press')cast();
   draw();
@@ -128,7 +127,7 @@ function onDown(m){
   if(m.t!='state'||typeof m.rev!='number'||!Array.isArray(m.out))return;
   heard=Date.now(); if(P&&m.rev<P.rev)return;
   const old=P; P=m;
-  if(m.win&&!old?.win){if(m.win.id===id){navigator.vibrate?.(200);play('win')}else if(old)play('lock')}
+  if(m.win&&!old?.win){if(m.win.id===id){navigator.vibrate?.(200);play('buzz')}else if(old)play('lock')}
   else if(old&&m.round!==old.round)play(m.out.length>old.out.length?(m.out.at(-1)===id?'wrong':'open'):'open');
   draw();
 }
