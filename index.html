@@ -54,7 +54,7 @@ form{display:grid;gap:12px}label{display:grid;gap:6px}
 <div class="push" style="display:grid;gap:12px"><button id="next" type="button">Next question</button>
 <button id="wrong" class="b" type="button">Wrong, let the others buzz</button>
 <div class="row"><button id="tog" class="b" type="button">Show invite</button><button id="end" class="b" type="button">End game</button></div>
-<p>Keep this screen open. It decides who was first.</p></div>
+<p>Keep this screen open. It decides who was first. <span id="rel"></span></p></div>
 </section>
 
 <section id="play" hidden style="display:flex;flex-direction:column;gap:16px;flex:1">
@@ -67,7 +67,7 @@ form{display:grid;gap:12px}label{display:grid;gap:6px}
 <script src="mqtt.min.js"></script><script src="qrcode.js"></script>
 <script>{
 const $=i=>document.getElementById(i), T='zahin-buzzer-v1-k83qd/';
-const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const BROKERS=window.BROKERS||['wss://mqtt.eclipseprojects.io:443/mqtt','wss://public:public@public.cloud.shiftr.io','wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
 const store={get(k){try{return JSON.parse(localStorage.getItem('bz:'+k))}catch{return null}},set(k,v){try{localStorage.setItem('bz:'+k,JSON.stringify(v))}catch{}},del(k){try{localStorage.removeItem('bz:'+k)}catch{}}};
 const rnd=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[b%24]).join('');
 const id=store.get('id')||rnd(12); store.set('id',id);
@@ -127,6 +127,7 @@ function draw(){
     const now=Date.now();
     text('hmsg',S.win?S.win.name+' buzzed first':peers.size?'Buzzers are open':'Waiting for players');
     $('wrong').disabled=!S.win; $('next').disabled=!S.win&&!S.out.length;
+    text('rel','Relays '+clients.map((c,i)=>c.connected?i+1:'–').join(' '));
     if(S.win)cls='won';
     $('who').replaceChildren(...[...peers].map(([k,p])=>{const l=document.createElement('li');l.textContent=p.name;l.className=S.out.includes(k)?'out':now-p.at>8000?'off':'';return l}));
     text('tog',$('invite').hidden?'Show invite':'Hide invite');
