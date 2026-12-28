@@ -25,10 +25,10 @@ form{display:grid;gap:12px}label{display:grid;gap:6px}
 .top{display:flex;justify-content:space-between;gap:12px}
 #net{background:#fff;color:#111;padding:8px 14px;border-radius:10px}
 #buzz{width:min(82vw,54dvh,400px);height:auto;aspect-ratio:1;border-radius:50%;margin:auto;padding:12px;font-size:clamp(36px,13vw,62px);font-weight:800;font-stretch:115%;color:#1226d9;box-shadow:0 14px 0 #0a1690;user-select:none;-webkit-user-select:none;touch-action:none;opacity:1}
-#buzz:active:not(:disabled){transform:translateY(12px);box-shadow:0 2px 0 #0a1690}
-#buzz:disabled{background:#ffffff26;color:#fff;box-shadow:none}
-.won #buzz:disabled{background:#fff;color:#00704a}
-#msg{text-align:center;min-height:2.2em}
+#buzz:active:not([aria-disabled=true]){transform:translateY(12px);box-shadow:0 2px 0 #0a1690}
+#buzz[aria-disabled=true]{cursor:default;background:#ffffff26;color:#fff;box-shadow:none}
+.won #buzz[aria-disabled=true]{cursor:default;background:#fff;color:#00704a}
+#play{touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}#msg{text-align:center;min-height:2.2em}
 #qr{background:#fff;padding:14px;border-radius:12px;width:min(56vw,220px);margin:auto}#qr svg{display:block;width:100%;height:auto}
 #code2{font-size:46px;letter-spacing:.12em;text-align:center;font-weight:800}
 #who{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
@@ -60,7 +60,7 @@ form{display:grid;gap:12px}label{display:grid;gap:6px}
 
 <section id="play" hidden style="display:flex;flex-direction:column;gap:16px;flex:1">
 <div class="top"><strong id="me"></strong><span id="pc"></span></div>
-<button id="buzz" type="button" disabled>BUZZ</button>
+<button id="buzz" type="button" aria-disabled="true">BUZZ</button>
 <h2 id="msg" aria-live="assertive"></h2>
 <div class="row"><button class="b snd" type="button"></button><button id="leave" class="b" type="button">Leave</button></div>
 </section>
@@ -131,14 +131,30 @@ function onDown(m){
   else if(old&&m.round!==old.round)play(m.out.length>old.out.length?(m.out.at(-1)===id?'wrong':'open'):'open');
   draw();
 }
+// Anti-spam: holding or tapping while locked never counts. After it opens, the
+// player must lift every finger and stop tapping for QUIET ms before a press works.
+const QUIET=1000, held=new Set(); let early=0, clean=false, redraw=0;
+const live=()=>online()&&Date.now()-heard<8000&&!!P;
+const waiting=()=>sentRound===P?.round&&Date.now()-sentAt<1500&&!P.win;
+const unlocked=()=>role=='play'&&live()&&!P.win&&!P.out.includes(id)&&!waiting();
+const guarded=()=>held.size>0||Date.now()-early<QUIET;
+function down(k){clean=unlocked()&&!guarded();if(role=='play'&&!clean)early=Date.now();held.add(k);if(role=='play'&&!clean)draw()}
+function up(k){if(!held.delete(k)||role!='play')return;if(!clean||held.size)early=Date.now();draw()}
+const key=e=>e.key==' '||e.key=='Enter', ctl=e=>e.target.closest?.('.snd,#leave');
+addEventListener('pointerdown',e=>{if(!ctl(e))down(e.pointerId)},true);
+for(const t of['pointerup','pointercancel'])addEventListener(t,e=>up(e.pointerId),true);
+addEventListener('keydown',e=>{if(key(e)&&!e.repeat&&!ctl(e))down('k'+e.key)},true);
+addEventListener('keyup',e=>up('k'+e.key),true);
+const drop=()=>{if(held.size){held.clear();early=Date.now();draw()}};
+addEventListener('blur',drop);document.addEventListener('visibilitychange',drop);
 function press(e){
-  e.preventDefault(); if($('buzz').disabled)return;
+  e.preventDefault(); if(!clean||!unlocked())return;
   wake();play('tap');sentRound=P.round;sentAt=Date.now();send('up',{t:'press',id,name,round:P.round});
   setTimeout(draw,1600);draw();
 }
 $('buzz').addEventListener('pointerdown',press);
 $('buzz').addEventListener('keydown',e=>{if(!e.repeat&&(e.key==' '||e.key=='Enter'))press(e)});
-$('buzz').addEventListener('contextmenu',e=>e.preventDefault());
+$('play').addEventListener('contextmenu',e=>e.preventDefault());
 
 const text=(i,s)=>{if($(i).textContent!==s)$(i).textContent=s};
 function draw(){
@@ -155,15 +171,16 @@ function draw(){
     text('tog',$('invite').hidden?'Show invite':'Hide invite');
   }
   if(role=='play'){
-    const here=online()&&Date.now()-heard<8000&&P, wait=here&&sentRound===P.round&&Date.now()-sentAt<1500&&!P.win;
+    const here=live(), wait=here&&waiting();
     let open=false,m='',b='BUZZ';
     if(!here)m=online()?'Waiting for the host':'';
     else if(P.win?.id===id){m='You were first';b='YOU';cls='won'}
     else if(P.win){m=String(P.win.name).slice(0,16)+' buzzed first';b='LOCKED';cls='lost'}
     else if(P.out.includes(id)){m='You are out for this question';b='OUT';cls='lost'}
     else if(wait)b='…';
+    else if(guarded()){b='WAIT';m=held.size?'Lift your finger':'Too early. Stop tapping';clearTimeout(redraw);if(!held.size)redraw=setTimeout(draw,QUIET-(Date.now()-early)+20)}
     else open=true;
-    $('buzz').disabled=!open;text('buzz',b);text('msg',m);
+    $('buzz').setAttribute('aria-disabled',!open);text('buzz',b);text('msg',m);
   }
   document.body.className=cls;
 }
